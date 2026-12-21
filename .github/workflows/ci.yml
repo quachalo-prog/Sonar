@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  relais:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Vérifier STATUS.md et le risque
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: bash scripts/verifier-relais.sh "$BASE"
+
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      - name: Assistant Soona (types et tests)
+        if: hashFiles('soona/assistant/package.json') != ''
+        working-directory: soona/assistant
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+
+      - name: Empreinte CSP de soona/index.html à jour
+        if: hashFiles('soona/index.html') != ''
+        run: |
+          node soona/tools/update-csp.mjs
+          git diff --exit-code -- soona/index.html || {
+            echo "::error::Lance « node soona/tools/update-csp.mjs » puis fais un commit."
+            exit 1
+          }
+
+      - name: Signaler l'absence de Soona
+        if: hashFiles('soona/assistant/package.json') == ''
+        run: echo "::warning::Le dossier soona/ n'est pas dans cette branche, aucun test exécuté. Une CI verte ne prouve rien ici."
